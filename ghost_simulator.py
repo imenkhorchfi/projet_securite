@@ -100,6 +100,7 @@ class GhostManualApp:
         self.tx_count = 0
         self.srv_state = "OFFLINE"
         self.srv_color = RED
+        self.active_packets = []  # [(px, py, color, label)]
 
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -265,6 +266,35 @@ class GhostManualApp:
         c.create_text(ldb[0] + 45, ldb[1] + 5, text="BASE SQLite (bank.db)", fill=VIOLET_LIGHT, font=("Consolas", 9, "bold"), anchor="w")
         c.create_text(ldb[0] + 45, ldb[1] + 23, text=f"Transactions : {self.tx_count} | Total : {self.bal_a + self.bal_b:.2f} DT", fill="white", font=("Consolas", 9), anchor="w")
 
+        # Paquet lumineux en déplacement sur les flèches
+        for px, py, col, lbl in self.active_packets:
+            c.create_oval(px - 9, py - 9, px + 9, py + 9, fill=col, outline="white", width=2)
+            if lbl:
+                c.create_text(px, py - 18, text=lbl, fill=col, font=("Consolas", 9, "bold"))
+
+    def animate_arrow(self, p1_3d, p2_3d, color, label="", steps=28, delay_ms=22):
+        """Déplace un paquet lumineux le long d'une flèche 3D lors d'un vrai envoi manuel."""
+        done = threading.Event()
+        ox, oy = 575, 185
+        x1, y1 = iso(*p1_3d, ox, oy)
+        x2, y2 = iso(*p2_3d, ox, oy)
+
+        def step(i):
+            t = i / steps
+            px = x1 + (x2 - x1) * t
+            py = y1 + (y2 - y1) * t - math.sin(t * math.pi) * 14
+            self.active_packets = [(px, py, color, label)]
+            self.draw_scene()
+            if i < steps:
+                self.root.after(delay_ms, lambda: step(i + 1))
+            else:
+                self.active_packets = []
+                self.draw_scene()
+                done.set()
+
+        self.root.after(0, lambda: step(0))
+        done.wait()
+
     def log_client(self, text: str):
         self.client_log.insert("end", text + "\n")
         self.client_log.see("end")
@@ -357,10 +387,20 @@ class GhostManualApp:
         self.root.after(700, self.refresh_all_views)
 
         def worker():
+            self.animate_arrow((-4.3, -1.0, 4.3), (-1.3, -1.0, 1.3), CYAN, f"{tx_id} ({amt:g} DT)")
             try:
                 resp = self.client.send_transfer(tx_id, src, dst, amt)
+                if resp.get("idempotent_replay"):
+                    self.animate_arrow((2.2, -1.0, 1.4), (0.8, -1.0, 0.8), VIOLET_LIGHT, "SAVED RESULT")
+                    self.animate_arrow((-1.3, -1.0, 1.3), (-4.3, -1.0, 4.3), VIOLET_LIGHT, "REPLAY OK")
+                elif resp.get("status") == "REJECTED":
+                    self.animate_arrow((-1.3, -1.0, 1.3), (-4.3, -1.0, 4.3), RED, "REFUSÉ")
+                else:
+                    self.animate_arrow((0.8, -1.0, 0.8), (2.2, -1.0, 1.4), VIOLET_LIGHT, "SQLite COMMIT")
+                    self.animate_arrow((1.3, -1.0, -1.3), (4.3, -1.0, -4.3), GREEN, f"+{amt:g} DT")
                 self.root.after(0, lambda: self.log_client(f"<<< Réponse : {resp}"))
             except Exception as exc:
+                self.animate_arrow((0.8, -1.0, 0.8), (2.2, -1.0, 1.4), AMBER, "PANNE !")
                 self.root.after(0, lambda: self.log_client(f"<<< ERREUR / AUCUNE RÉPONSE : {exc}"))
             finally:
                 self.root.after(0, self.refresh_all_views)
