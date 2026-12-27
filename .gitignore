@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.pyo
+.vscode/
+database/bank.db-wal
+database/bank.db-shm

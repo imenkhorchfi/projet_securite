@@ -1,0 +1,6 @@
+# Ce projet utilise uniquement la bibliothèque standard de Python 3 (aucune dépendance externe requise) :
+# - socket (communication TCP)
+# - sqlite3 (persistance ACID et atomicité)
+# - json (échange de messages structurés)
+# - logging (journalisation dans logs/transactions.log)
+# - threading (concurrence et synchronisation)

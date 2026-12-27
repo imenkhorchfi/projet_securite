@@ -1,0 +1,4 @@
+[15:01:33] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
+[15:01:33] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
+[15:01:33] [ERROR] Erreur lors du traitement de TX-0842 : no such table: transactions
+[15:01:46] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
