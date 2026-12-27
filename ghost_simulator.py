@@ -339,6 +339,18 @@ class GhostManualApp:
 
     def start_server(self):
         self.stop_server()
+        # Vérifier s'il y a une transaction partielle à réparer au redémarrage
+        had_partial = False
+        if DEFAULT_DB_PATH.exists():
+            try:
+                conn = sqlite3.connect(str(DEFAULT_DB_PATH))
+                had_partial = conn.execute(
+                    "SELECT COUNT(*) FROM transactions WHERE status = 'PARTIAL_PENDING';"
+                ).fetchone()[0] > 0
+                conn.close()
+            except Exception:
+                pass
+
         cmd = [sys.executable, str(BASE_DIR / "server" / "server.py"), "--slow-sec", "3"]
         self.server_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(30):
@@ -348,6 +360,11 @@ class GhostManualApp:
                     self.srv_color = GREEN
                     self.status_badge.configure(text="● SERVEUR EN LIGNE (127.0.0.1:5000)", fg=GREEN)
                     self.refresh_all_views()
+                    if had_partial:
+                        def anim_recovery():
+                            self.animate_arrow((2.2, -1.0, 1.4), (0.8, -1.0, 0.8), VIOLET_LIGHT, "RÉCUPÉRATION WAL")
+                            self.animate_arrow((1.3, -1.0, -1.3), (4.3, -1.0, -4.3), GREEN, "B CRÉDITÉ (RÉPARÉ)")
+                        threading.Thread(target=anim_recovery, daemon=True).start()
                     return
             except OSError:
                 time.sleep(0.1)
@@ -393,8 +410,9 @@ class GhostManualApp:
                 if resp.get("idempotent_replay"):
                     self.animate_arrow((2.2, -1.0, 1.4), (0.8, -1.0, 0.8), VIOLET_LIGHT, "SAVED RESULT")
                     self.animate_arrow((-1.3, -1.0, 1.3), (-4.3, -1.0, 4.3), VIOLET_LIGHT, "REPLAY OK")
-                elif resp.get("status") == "REJECTED":
-                    self.animate_arrow((-1.3, -1.0, 1.3), (-4.3, -1.0, 4.3), RED, "REFUSÉ")
+                elif resp.get("status") in ("REJECTED", "ERROR"):
+                    code_lbl = resp.get("code", "REFUSÉ")
+                    self.animate_arrow((-1.3, -1.0, 1.3), (-4.3, -1.0, 4.3), RED, f"REFUSÉ ({code_lbl})")
                 else:
                     self.animate_arrow((0.8, -1.0, 0.8), (2.2, -1.0, 1.4), VIOLET_LIGHT, "SQLite COMMIT")
                     self.animate_arrow((1.3, -1.0, -1.3), (4.3, -1.0, -4.3), GREEN, f"+{amt:g} DT")
@@ -409,8 +427,11 @@ class GhostManualApp:
 
     def action_query_accounts(self):
         def worker():
+            self.animate_arrow((-4.3, -1.0, 4.3), (-1.3, -1.0, 1.3), CYAN, "LECTURE SOLDES")
             try:
                 resp = self.client.get_accounts()
+                self.animate_arrow((2.2, -1.0, 1.4), (0.8, -1.0, 0.8), VIOLET_LIGHT, "SQLite OK")
+                self.animate_arrow((-1.3, -1.0, 1.3), (-4.3, -1.0, 4.3), GREEN, "SOLDES")
                 self.root.after(0, lambda: self.log_client(f"<<< Soldes SQLite : {resp}"))
             except Exception as exc:
                 self.root.after(0, lambda: self.log_client(f"<<< Serveur injoignable : {exc}"))
