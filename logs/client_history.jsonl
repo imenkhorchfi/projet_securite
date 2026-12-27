@@ -1,1 +1,8 @@
-{"timestamp": 1798411379.6083298, "tx_id": "TX-0842", "source": "A", "destination": "B", "amount": 250, "outcome_status": "ERROR", "detail": "INTERNAL_ERROR"}
+{"timestamp": 1798412170.2557275, "tx_id": "123", "source": "A", "destination": "B", "amount": 100.0, "outcome_status": "NO_RESPONSE", "detail": "[WinError 10061] Aucune connexion n’a pu être établie car l’ordinateur cible l’a expressément refusée"}
+{"timestamp": 1798412199.6709633, "tx_id": "123", "source": "A", "destination": "B", "amount": 100.0, "outcome_status": "SUCCESS", "detail": "OK"}
+{"timestamp": 1798412321.0164263, "tx_id": "1", "source": "A", "destination": "B", "amount": 100.0, "outcome_status": "SUCCESS", "detail": "OK"}
+{"timestamp": 1798412347.0505848, "tx_id": "2", "source": "A", "destination": "B", "amount": 100.0, "outcome_status": "SUCCESS", "detail": "OK"}
+{"timestamp": 1798412359.7579718, "tx_id": "2", "source": "A", "destination": "B", "amount": 100.0, "outcome_status": "SUCCESS", "detail": "OK"}
+{"timestamp": 1798412376.3695252, "tx_id": "3", "source": "A", "destination": "B", "amount": 100.0, "outcome_status": "SUCCESS", "detail": "OK"}
+{"timestamp": 1798412396.1030753, "tx_id": "3", "source": "A", "destination": "B", "amount": 10.0, "outcome_status": "REJECTED", "detail": "IDEMPOTENCY_CONFLICT"}
+{"timestamp": 1798412410.6255827, "tx_id": "4", "source": "A", "destination": "B", "amount": 10.0, "outcome_status": "NO_RESPONSE", "detail": "[WinError 10054] Une connexion existante a dû être fermée par l’hôte distant"}
