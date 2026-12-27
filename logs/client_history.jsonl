@@ -1,2 +1,1 @@
-{"timestamp": 1798410929.1346433, "tx_id": "TX-0842", "source": "A", "destination": "B", "amount": 250, "outcome_status": "NO_RESPONSE", "detail": "[WinError 10054] Une connexion existante a dû être fermée par l’hôte distant"}
-{"timestamp": 1798410929.6851401, "tx_id": "TX-0842", "source": "A", "destination": "B", "amount": 250, "outcome_status": "SUCCESS", "detail": "OK"}
+{"timestamp": 1798411379.6083298, "tx_id": "TX-0842", "source": "A", "destination": "B", "amount": 250, "outcome_status": "ERROR", "detail": "INTERNAL_ERROR"}

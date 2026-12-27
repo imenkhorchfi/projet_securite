@@ -93,7 +93,7 @@ class GhostManualApp:
         self.root.configure(bg=BG)
 
         self.server_proc = None
-        self.client = BankClient()
+        self.client = BankClient(timeout=10.0)
         self.trap_crash_var = tk.BooleanVar(value=False)
 
         self.bal_a = 1250.0
@@ -162,6 +162,13 @@ class GhostManualApp:
         self.crash_id_var = tk.StringVar(value="TX-0842")
         tk.Entry(srv_row, textvariable=self.crash_id_var, width=9, bg=BG, fg="white",
                  insertbackground="white", font=("Consolas", 9)).pack(side="left", padx=(0, 8))
+
+        self.slow_mode_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(
+            srv_row, text="Délai 4s (pour couper en cours)", variable=self.slow_mode_var,
+            fg=CYAN, bg=CARD_BG, selectcolor=BG, activebackground=CARD_BG,
+            font=("Segoe UI", 9, "bold")
+        ).pack(side="left", padx=(6, 4))
 
         self._btn(srv_row, "Audit Contrôleur", "#475569", self.action_audit).pack(side="right", padx=3)
         self._btn(srv_row, "Réinitialiser Base (A=1250, B=780)", "#991B1B", self.action_reset).pack(side="right", padx=3)
@@ -345,6 +352,8 @@ class GhostManualApp:
             cmd += ["--crash-partial", crash_id]
         elif self.trap_crash_var.get() and crash_id:
             cmd += ["--crash-after-commit", crash_id]
+        if self.slow_mode_var.get():
+            cmd += ["--slow-sec", "4"]
 
         self.server_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(30):
@@ -377,8 +386,10 @@ class GhostManualApp:
                 self.server_proc.kill()
 
     def stop_server_manual(self):
-        self.stop_server()
-        self.log_client("[Serveur] Arrêt manuel effectué.")
+        if self.server_proc and self.server_proc.poll() is None:
+            self.server_proc.kill()
+            self.server_proc.wait(timeout=2)
+        self.log_client("[Serveur] Arrêt manuel brutal effectué !")
         self.refresh_all_views()
 
     def action_send_manual(self):
@@ -397,6 +408,9 @@ class GhostManualApp:
             return
 
         self.log_client(f">>> Envoi : id={tx_id}, {src} -> {dst}, montant={amt:g} DT")
+        # Rafraîchit la vue pendant le délai de 4s pour montrer A débité avant B
+        if self.slow_mode_var.get():
+            self.root.after(700, self.refresh_all_views)
 
         def worker():
             try:

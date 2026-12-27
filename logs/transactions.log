@@ -1,36 +1,4 @@
-[23:27:18] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
-[23:27:21] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
-[23:27:21] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
-[23:27:21] [INFO] Exécution et enregistrement SQLite validés (COMMIT) pour TX-0842 (250.00 DT). Soldes={'A': 1000.0, 'B': 1030.0}
-[23:27:29] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
-[23:27:29] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
-[23:27:29] [INFO] Doublon détecté pour TX-0842 (paramètres identiques) — retour du résultat sauvegardé sans second débit.
-[23:27:40] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
-[23:27:40] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
-[23:27:40] [INFO] Doublon détecté pour TX-0842 (paramètres identiques) — retour du résultat sauvegardé sans second débit.
-[23:30:21] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
-[23:30:21] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
-[23:30:21] [INFO] Doublon détecté pour TX-0842 (paramètres identiques) — retour du résultat sauvegardé sans second débit.
-[23:30:41] [INFO] Demande TX-0842 reçue (A -> B, 100.00 DT)
-[23:30:41] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
-[23:30:41] [WARNING] Conflit d'idempotence sur TX-0842 : déjà utilisé avec (A -> B, 250.00 DT).
-[23:31:17] [INFO] Demande TX-0842 reçue (A -> B, 100.00 DT)
-[23:31:17] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
-[23:31:17] [WARNING] Conflit d'idempotence sur TX-0842 : déjà utilisé avec (A -> B, 250.00 DT).
-[23:31:37] [INFO] Demande TX-0845 reçue (A -> B, 100.00 DT)
-[23:31:37] [INFO] Vérification de l'identifiant TX-0845 dans SQLite...
-[23:31:37] [INFO] Exécution et enregistrement SQLite validés (COMMIT) pour TX-0845 (100.00 DT). Soldes={'A': 900.0, 'B': 1130.0}
-[23:35:05] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
-[23:35:05] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
-[23:35:05] [ERROR] Erreur lors du traitement de TX-0842 : no such table: transactions
-[23:35:28] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
-[23:35:28] [WARNING] Mode simulation de panne partielle (débit sans crédit) activé sur tx_id=TX-0842
-[23:35:29] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
-[23:35:29] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
-[23:35:29] [CRITICAL] PANNE PARTIELLE sur TX-0842 : A débité (1000.00 DT), B NON crédité (780.00 DT) — réparation requise au redémarrage !
-[23:35:29] [CRITICAL] PANNE SIMULÉE sur TX-0842 (avant envoi de la réponse TCP) !
-[23:35:29] [INFO] RÉPARATION AU REDÉMARRAGE pour TX-0842 : B crédité (+250.00 DT). Soldes réparés={'A': 1000.0, 'B': 1030.0}
-[23:35:29] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1000.0, 'B': 1030.0})
-[23:35:29] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
-[23:35:29] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
-[23:35:29] [INFO] Doublon détecté pour TX-0842 (paramètres identiques) — retour du résultat sauvegardé sans second débit.
+[23:41:35] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
+[23:41:38] [INFO] Demande TX-0842 reçue (A -> B, 130.00 DT)
+[23:41:38] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
+[23:41:38] [INFO] Exécution et enregistrement SQLite validés (COMMIT) pour TX-0842 (130.00 DT). Soldes={'A': 1120.0, 'B': 910.0}

@@ -2,6 +2,7 @@ import json
 import logging
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 try:
@@ -48,6 +49,7 @@ def execute_transfer(
     amount: float,
     db_path: Path = DEFAULT_DB_PATH,
     partial_crash: bool = False,
+    step_delay_sec: float = 0.0,
 ) -> dict:
     """
     Exécute un virement bancaire de manière atomique et idempotente dans SQLite.
@@ -171,38 +173,70 @@ def execute_transfer(
                 logger.warning("Virement %s refusé (%s) : %s", tx_id, rejection_code, rejection_msg)
                 return result
 
-            # 3. Exécution atomique (ou simulation de panne partielle : A débité, B non crédité)
+            # 3. Exécution en deux temps si step_delay_sec > 0 ou partial_crash (sinon atomique directe)
             new_src_balance = float(src_row["balance"]) - amount
             new_dst_balance = float(dst_row["balance"]) + amount
 
-            if partial_crash:
+            if partial_crash or step_delay_sec > 0:
                 conn.execute(
                     "UPDATE accounts SET balance = ? WHERE account_id = ?;",
                     (new_src_balance, source),
                 )
                 partial_balances = _fetch_balances_dict(conn)
-                msg = f"Panne partielle sur {tx_id} : {source} débité ({amount} DT), {destination} NON crédité."
+                msg_p = f"Transfert {tx_id} en cours : {source} débité ({amount} DT), {destination} en attente."
                 partial_result = {
                     "tx_id": tx_id,
                     "status": "PARTIAL_PENDING",
                     "code": "PARTIAL_CRASH",
                     "idempotent_replay": False,
                     "balances": partial_balances,
-                    "message": msg,
+                    "message": msg_p,
                 }
                 conn.execute(
                     """
                     INSERT INTO transactions (tx_id, source, destination, amount, status, message, result_json)
                     VALUES (?, ?, ?, ?, ?, ?, ?);
                     """,
-                    (tx_id, source, destination, amount, "PARTIAL_PENDING", msg, json.dumps(partial_result)),
+                    (tx_id, source, destination, amount, "PARTIAL_PENDING", msg_p, json.dumps(partial_result)),
                 )
                 conn.commit()
-                logger.critical(
-                    "PANNE PARTIELLE sur %s : %s débité (%.2f DT), %s NON crédité (%.2f DT) — réparation requise au redémarrage !",
+                logger.info(
+                    "ÉTAPE 1/2 (%s) : %s débité (%.2f DT), %s pas encore crédité (%.2f DT)...",
                     tx_id, source, new_src_balance, destination, float(dst_row["balance"]),
                 )
-                return partial_result
+
+                if partial_crash:
+                    logger.critical(
+                        "PANNE PARTIELLE sur %s : %s débité (%.2f DT), %s NON crédité (%.2f DT) — réparation requise au redémarrage !",
+                        tx_id, source, new_src_balance, destination, float(dst_row["balance"]),
+                    )
+                    return partial_result
+
+                # Fenêtre de temps pour permettre à l'utilisateur d'arrêter le serveur en cours de virement
+                time.sleep(step_delay_sec)
+
+                conn.execute("BEGIN IMMEDIATE;")
+                conn.execute(
+                    "UPDATE accounts SET balance = ? WHERE account_id = ?;",
+                    (new_dst_balance, destination),
+                )
+                balances = _fetch_balances_dict(conn)
+                msg = f"Virement de {amount} DT de {source} vers {destination} effectué."
+                result = {
+                    "tx_id": tx_id,
+                    "status": "SUCCESS",
+                    "code": "OK",
+                    "idempotent_replay": False,
+                    "balances": balances,
+                    "message": msg,
+                }
+                conn.execute(
+                    "UPDATE transactions SET status = 'SUCCESS', message = ?, result_json = ? WHERE tx_id = ?;",
+                    (msg, json.dumps(result), tx_id),
+                )
+                conn.commit()
+                logger.info("ÉTAPE 2/2 (%s) : %s crédité. Soldes=%s", tx_id, destination, balances)
+                return result
 
             conn.execute(
                 "UPDATE accounts SET balance = ? WHERE account_id = ?;",

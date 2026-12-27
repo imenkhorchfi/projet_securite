@@ -21,7 +21,12 @@ HOST = "127.0.0.1"
 PORT = 5000
 
 
-def handle_request(request: dict, db_path: Path = DEFAULT_DB_PATH, partial_crash_tx: str = None) -> dict:
+def handle_request(
+    request: dict,
+    db_path: Path = DEFAULT_DB_PATH,
+    partial_crash_tx: str = None,
+    slow_sec: float = 0.0,
+) -> dict:
     """Route une requête JSON vers la bonne fonction métier."""
     action = str(request.get("action", "")).upper()
 
@@ -46,7 +51,10 @@ def handle_request(request: dict, db_path: Path = DEFAULT_DB_PATH, partial_crash
         destination = request.get("destination", "")
         amount = request.get("montant") if "montant" in request else request.get("amount")
         is_partial = bool(partial_crash_tx and tx_id == partial_crash_tx)
-        return execute_transfer(tx_id, source, destination, amount, db_path=db_path, partial_crash=is_partial)
+        return execute_transfer(
+            tx_id, source, destination, amount,
+            db_path=db_path, partial_crash=is_partial, step_delay_sec=slow_sec
+        )
 
     return {"status": "ERROR", "message": f"Action inconnue : {action}"}
 
@@ -57,6 +65,7 @@ def handle_client(
     db_path: Path,
     crash_after_commit_tx: str = None,
     partial_crash_tx: str = None,
+    slow_sec: float = 0.0,
 ) -> None:
     """Gère un client TCP dans un thread dédié."""
     try:
@@ -70,7 +79,9 @@ def handle_client(
                 try:
                     request = json.loads(line)
                     tx_id = str(request.get("id") or request.get("tx_id") or "")
-                    response = handle_request(request, db_path=db_path, partial_crash_tx=partial_crash_tx)
+                    response = handle_request(
+                        request, db_path=db_path, partial_crash_tx=partial_crash_tx, slow_sec=slow_sec
+                    )
                 except json.JSONDecodeError:
                     response = {"status": "ERROR", "message": "Format JSON invalide"}
 
@@ -97,6 +108,7 @@ def start_server(
     db_path: Path = DEFAULT_DB_PATH,
     crash_after_commit_tx: str = None,
     partial_crash_tx: str = None,
+    slow_sec: float = 0.0,
 ) -> None:
     """Initialise la base SQLite, répare d'éventuelles pannes partielles, puis démarre le serveur TCP."""
     init_db(db_path)
@@ -118,7 +130,7 @@ def start_server(
             conn, addr = server_socket.accept()
             t = threading.Thread(
                 target=handle_client,
-                args=(conn, addr, db_path, crash_after_commit_tx, partial_crash_tx),
+                args=(conn, addr, db_path, crash_after_commit_tx, partial_crash_tx, slow_sec),
                 daemon=True,
             )
             t.start()
@@ -136,5 +148,12 @@ if __name__ == "__main__":
                         help="Simule une panne juste après le commit de cet identifiant")
     parser.add_argument("--crash-partial", dest="partial_tx", default=None,
                         help="Simule une panne après débit de la source mais avant crédit de la destination")
+    parser.add_argument("--slow-sec", type=float, default=0.0,
+                        help="Délai (secondes) entre le débit source et le crédit destination pour arrêt manuel")
     args = parser.parse_args()
-    start_server(host=args.host, port=args.port, crash_after_commit_tx=args.crash_tx, partial_crash_tx=args.partial_tx)
+    start_server(
+        host=args.host, port=args.port,
+        crash_after_commit_tx=args.crash_tx,
+        partial_crash_tx=args.partial_tx,
+        slow_sec=args.slow_sec,
+    )
