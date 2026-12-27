@@ -418,8 +418,9 @@ class GhostManualApp:
                     self.animate_arrow((1.3, -1.0, -1.3), (4.3, -1.0, -4.3), GREEN, f"+{amt:g} DT")
                 self.root.after(0, lambda: self.log_client(f"<<< Réponse : {resp}"))
             except Exception as exc:
+                err_txt = str(exc)
                 self.animate_arrow((0.8, -1.0, 0.8), (2.2, -1.0, 1.4), AMBER, "PANNE !")
-                self.root.after(0, lambda: self.log_client(f"<<< ERREUR / AUCUNE RÉPONSE : {exc}"))
+                self.root.after(0, lambda m=err_txt: self.log_client(f"<<< ERREUR / AUCUNE RÉPONSE : {m}"))
             finally:
                 self.root.after(0, self.refresh_all_views)
 
