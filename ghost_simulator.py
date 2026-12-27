@@ -149,13 +149,19 @@ class GhostManualApp:
         self._btn(srv_row, "Arrêter Serveur (Ctrl+C)", "#DC2626", self.stop_server_manual).pack(side="left", padx=3)
 
         tk.Checkbutton(
-            srv_row, text="Simuler panne après commit sur ID :", variable=self.trap_crash_var,
+            srv_row, text="Panne après commit :", variable=self.trap_crash_var,
             fg=AMBER, bg=CARD_BG, selectcolor=BG, activebackground=CARD_BG,
             font=("Segoe UI", 9, "bold")
-        ).pack(side="left", padx=(14, 4))
+        ).pack(side="left", padx=(10, 2))
+        self.trap_partial_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            srv_row, text="Panne partielle (A débité, B non crédité) sur ID :", variable=self.trap_partial_var,
+            fg=RED, bg=CARD_BG, selectcolor=BG, activebackground=CARD_BG,
+            font=("Segoe UI", 9, "bold")
+        ).pack(side="left", padx=(6, 4))
         self.crash_id_var = tk.StringVar(value="TX-0842")
-        tk.Entry(srv_row, textvariable=self.crash_id_var, width=10, bg=BG, fg="white",
-                 insertbackground="white", font=("Consolas", 9)).pack(side="left", padx=(0, 10))
+        tk.Entry(srv_row, textvariable=self.crash_id_var, width=9, bg=BG, fg="white",
+                 insertbackground="white", font=("Consolas", 9)).pack(side="left", padx=(0, 8))
 
         self._btn(srv_row, "Audit Contrôleur", "#475569", self.action_audit).pack(side="right", padx=3)
         self._btn(srv_row, "Réinitialiser Base (A=1250, B=780)", "#991B1B", self.action_reset).pack(side="right", padx=3)
@@ -334,18 +340,24 @@ class GhostManualApp:
     def start_server(self):
         self.stop_server()
         cmd = [sys.executable, str(BASE_DIR / "server" / "server.py")]
-        crash_tx = self.crash_id_var.get().strip() if self.trap_crash_var.get() else None
-        if crash_tx:
-            cmd += ["--crash-after-commit", crash_tx]
+        crash_id = self.crash_id_var.get().strip()
+        if self.trap_partial_var.get() and crash_id:
+            cmd += ["--crash-partial", crash_id]
+        elif self.trap_crash_var.get() and crash_id:
+            cmd += ["--crash-after-commit", crash_id]
 
         self.server_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(30):
             try:
                 with socket.create_connection(("127.0.0.1", 5000), timeout=0.3):
-                    if crash_tx:
-                        self.srv_state = f"PIÉGÉ ({crash_tx})"
+                    if self.trap_partial_var.get() and crash_id:
+                        self.srv_state = f"PARTIAL TRAP ({crash_id})"
+                        self.srv_color = RED
+                        self.status_badge.configure(text=f"● EN LIGNE (Panne partielle sur {crash_id})", fg=RED)
+                    elif self.trap_crash_var.get() and crash_id:
+                        self.srv_state = f"PIÉGÉ ({crash_id})"
                         self.srv_color = AMBER
-                        self.status_badge.configure(text=f"● EN LIGNE (Piégé sur {crash_tx})", fg=AMBER)
+                        self.status_badge.configure(text=f"● EN LIGNE (Piégé sur {crash_id})", fg=AMBER)
                     else:
                         self.srv_state = "ONLINE"
                         self.srv_color = GREEN
@@ -438,6 +450,7 @@ class GhostManualApp:
                 except PermissionError:
                     p.write_text("", encoding="utf-8")
         self.root.after(0, lambda: self.trap_crash_var.set(False))
+        self.root.after(0, lambda: self.trap_partial_var.set(False))
         self.root.after(0, lambda: self.client_log.delete("1.0", "end"))
 
     def _start_server_sync(self, crash_tx=None):
@@ -543,6 +556,7 @@ class GhostManualApp:
                 except PermissionError:
                     p.write_text("", encoding="utf-8")
         self.trap_crash_var.set(False)
+        self.trap_partial_var.set(False)
         self.client_log.delete("1.0", "end")
         self.refresh_all_views()
 

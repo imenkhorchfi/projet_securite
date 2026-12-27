@@ -47,6 +47,7 @@ def execute_transfer(
     destination: str,
     amount: float,
     db_path: Path = DEFAULT_DB_PATH,
+    partial_crash: bool = False,
 ) -> dict:
     """
     Exécute un virement bancaire de manière atomique et idempotente dans SQLite.
@@ -170,9 +171,38 @@ def execute_transfer(
                 logger.warning("Virement %s refusé (%s) : %s", tx_id, rejection_code, rejection_msg)
                 return result
 
-            # 3. Exécution atomique : débit source + crédit destination + sauvegarde résultat
+            # 3. Exécution atomique (ou simulation de panne partielle : A débité, B non crédité)
             new_src_balance = float(src_row["balance"]) - amount
             new_dst_balance = float(dst_row["balance"]) + amount
+
+            if partial_crash:
+                conn.execute(
+                    "UPDATE accounts SET balance = ? WHERE account_id = ?;",
+                    (new_src_balance, source),
+                )
+                partial_balances = _fetch_balances_dict(conn)
+                msg = f"Panne partielle sur {tx_id} : {source} débité ({amount} DT), {destination} NON crédité."
+                partial_result = {
+                    "tx_id": tx_id,
+                    "status": "PARTIAL_PENDING",
+                    "code": "PARTIAL_CRASH",
+                    "idempotent_replay": False,
+                    "balances": partial_balances,
+                    "message": msg,
+                }
+                conn.execute(
+                    """
+                    INSERT INTO transactions (tx_id, source, destination, amount, status, message, result_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (tx_id, source, destination, amount, "PARTIAL_PENDING", msg, json.dumps(partial_result)),
+                )
+                conn.commit()
+                logger.critical(
+                    "PANNE PARTIELLE sur %s : %s débité (%.2f DT), %s NON crédité (%.2f DT) — réparation requise au redémarrage !",
+                    tx_id, source, new_src_balance, destination, float(dst_row["balance"]),
+                )
+                return partial_result
 
             conn.execute(
                 "UPDATE accounts SET balance = ? WHERE account_id = ?;",
@@ -217,5 +247,59 @@ def execute_transfer(
                 "idempotent_replay": False,
                 "message": str(exc),
             }
+        finally:
+            conn.close()
+
+
+def recover_partial_transactions(db_path: Path = DEFAULT_DB_PATH) -> int:
+    """
+    Appelé au démarrage du serveur : répare toute transaction interrompue
+    après le débit de la source mais avant le crédit de la destination (PARTIAL_PENDING).
+    """
+    with _tx_lock:
+        conn = get_connection(db_path)
+        repaired = 0
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            pending = conn.execute(
+                "SELECT * FROM transactions WHERE status = 'PARTIAL_PENDING';"
+            ).fetchall()
+
+            for row in pending:
+                tx_id = row["tx_id"]
+                src = row["source"]
+                dst = row["destination"]
+                amt = float(row["amount"])
+
+                conn.execute(
+                    "UPDATE accounts SET balance = balance + ? WHERE account_id = ?;",
+                    (amt, dst),
+                )
+                balances = _fetch_balances_dict(conn)
+                msg = f"Virement de {amt} DT de {src} vers {dst} effectué (réparé après panne partielle)."
+                final_result = {
+                    "tx_id": tx_id,
+                    "status": "SUCCESS",
+                    "code": "OK",
+                    "idempotent_replay": False,
+                    "balances": balances,
+                    "message": msg,
+                }
+                conn.execute(
+                    "UPDATE transactions SET status = 'SUCCESS', message = ?, result_json = ? WHERE tx_id = ?;",
+                    (msg, json.dumps(final_result), tx_id),
+                )
+                repaired += 1
+                logger.info(
+                    "RÉPARATION AU REDÉMARRAGE pour %s : %s crédité (+%.2f DT). Soldes réparés=%s",
+                    tx_id, dst, amt, balances,
+                )
+
+            conn.commit()
+            return repaired
+        except Exception as exc:
+            conn.rollback()
+            logger.error("Erreur lors de la réparation après panne partielle : %s", exc)
+            return 0
         finally:
             conn.close()
