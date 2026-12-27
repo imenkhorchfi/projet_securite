@@ -89,7 +89,7 @@ class GhostManualApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("GHOST TRANSACTION — Contrôle Manuel (Serveur TCP + Client + SQLite)")
-        self.root.geometry("1200x870")
+        self.root.geometry("1200x905")
         self.root.configure(bg=BG)
 
         self.server_proc = None
@@ -187,6 +187,16 @@ class GhostManualApp:
 
         self._btn(cli_row, "Envoyer Virement (TCP)", "#0284C7", self.action_send_manual).pack(side="left", padx=3)
         self._btn(cli_row, "Consulter Soldes (SQLite)", "#0D9488", self.action_query_accounts).pack(side="left", padx=3)
+
+        # Ligne 3 : Les 5 cas de test obligatoires (exécutés réellement sur TCP + SQLite)
+        tests_row = tk.Frame(ctrl, bg=CARD_BG)
+        tests_row.pack(fill="x", pady=(8, 0))
+        tk.Label(tests_row, text="5 CAS DE TEST :", fg=VIOLET_LIGHT, bg=CARD_BG, font=("Consolas", 9, "bold")).pack(side="left", padx=(0, 6))
+        self._btn(tests_row, "Test 1 : Virement (250 DT)", "#0891B2", self.run_test_1).pack(side="left", padx=3)
+        self._btn(tests_row, "Test 2 : Doublon (Idempotence)", "#7C3AED", self.run_test_2).pack(side="left", padx=3)
+        self._btn(tests_row, "Test 3 : Conflit (400 DT)", "#D97706", self.run_test_3).pack(side="left", padx=3)
+        self._btn(tests_row, "Test 4 : Panne + Reprise", "#DC2626", self.run_test_4).pack(side="left", padx=3)
+        self._btn(tests_row, "Test 5 : Concurrence (800 vs 600)", "#2563EB", self.run_test_5).pack(side="left", padx=3)
 
         # Zone basse : Réponses Client à gauche | Vrai journal serveur (logs/transactions.log) à droite
         logs_pane = tk.Frame(self.root, bg=BG, padx=26)
@@ -418,6 +428,122 @@ class GhostManualApp:
         )
         self.log_client(f"[Audit] VERDICT={verdict} | Soldes={rep['db_balances']}")
         messagebox.showinfo("Rapport du Contrôleur Indépendant", msg)
+
+    def _reset_db_sync(self):
+        self.stop_server()
+        for pattern in ("bank.db", "bank.db-wal", "bank.db-shm"):
+            p = BASE_DIR / "database" / pattern
+            if p.exists():
+                p.unlink()
+        for log_name in ("client_history.jsonl", "transactions.log"):
+            p = BASE_DIR / "logs" / log_name
+            if p.exists():
+                try:
+                    p.unlink()
+                except PermissionError:
+                    p.write_text("", encoding="utf-8")
+        self.root.after(0, lambda: self.trap_crash_var.set(False))
+        self.root.after(0, lambda: self.client_log.delete("1.0", "end"))
+
+    def _start_server_sync(self, crash_tx=None):
+        self.stop_server()
+        cmd = [sys.executable, str(BASE_DIR / "server" / "server.py")]
+        if crash_tx:
+            cmd += ["--crash-after-commit", crash_tx]
+        self.server_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(30):
+            try:
+                with socket.create_connection(("127.0.0.1", 5000), timeout=0.3):
+                    self.root.after(0, self.refresh_all_views)
+                    return True
+            except OSError:
+                time.sleep(0.1)
+        return False
+
+    def run_test_1(self):
+        """Test 1 : Virement normal TX-0842 (A=1250 -> 1000, B=780 -> 1030)."""
+        def worker():
+            self._reset_db_sync()
+            self._start_server_sync(None)
+            self.root.after(0, lambda: self.log_client("\n=== TEST 1 : Virement normal TX-0842 (A -> B, 250 DT) ==="))
+            resp = self.client.send_transfer("TX-0842", "A", "B", 250.0)
+            self.root.after(0, lambda: self.log_client(f"<<< {resp}"))
+            self.root.after(0, self.refresh_all_views)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def run_test_2(self):
+        """Test 2 : Doublon (demande répétée identique TX-0842, aucun 2e débit)."""
+        def worker():
+            self._reset_db_sync()
+            self._start_server_sync(None)
+            self.root.after(0, lambda: self.log_client("\n=== TEST 2 : Doublon TX-0842 (2 envois identiques de 250 DT) ==="))
+            r1 = self.client.send_transfer("TX-0842", "A", "B", 250.0)
+            self.root.after(0, lambda: self.log_client(f"<<< Envoi 1 : {r1}"))
+            time.sleep(0.6)
+            r2 = self.client.send_transfer("TX-0842", "A", "B", 250.0)
+            self.root.after(0, lambda: self.log_client(f"<<< Envoi 2 (Replay) : {r2}"))
+            self.root.after(0, self.refresh_all_views)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def run_test_3(self):
+        """Test 3 : Réutilisation incorrecte de TX-0842 avec 400 DT (Conflit d'idempotence)."""
+        def worker():
+            self._reset_db_sync()
+            self._start_server_sync(None)
+            self.root.after(0, lambda: self.log_client("\n=== TEST 3 : Conflit TX-0842 (250 DT puis 400 DT) ==="))
+            r1 = self.client.send_transfer("TX-0842", "A", "B", 250.0)
+            self.root.after(0, lambda: self.log_client(f"<<< Envoi 1 (250 DT) : {r1}"))
+            time.sleep(0.6)
+            r2 = self.client.send_transfer("TX-0842", "A", "B", 400.0)
+            self.root.after(0, lambda: self.log_client(f"<<< Envoi 2 (400 DT) : {r2}"))
+            self.root.after(0, self.refresh_all_views)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def run_test_4(self):
+        """Test 4 : Panne serveur après commit de TX-0842, redémarrage et relance."""
+        def worker():
+            self._reset_db_sync()
+            self._start_server_sync("TX-0842")
+            self.root.after(0, lambda: self.log_client("\n=== TEST 4 : Panne serveur après commit TX-0842 + Reprise ==="))
+            try:
+                self.client.send_transfer("TX-0842", "A", "B", 250.0)
+            except Exception as exc:
+                self.root.after(0, lambda: self.log_client(f"<<< Envoi 1 (Panne simulée avant réponse) : {exc}"))
+            if self.server_proc:
+                self.server_proc.wait(timeout=5)
+            self.root.after(0, self.refresh_all_views)
+            time.sleep(1.0)
+            self.root.after(0, lambda: self.log_client(">>> Redémarrage du serveur et relance de TX-0842..."))
+            self._start_server_sync(None)
+            r2 = self.client.send_transfer("TX-0842", "A", "B", 250.0)
+            self.root.after(0, lambda: self.log_client(f"<<< Relance après reprise : {r2}"))
+            self.root.after(0, self.refresh_all_views)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def run_test_5(self):
+        """Test 5 : Concurrence simultanée (800 DT et 600 DT sur A=1250 DT)."""
+        def worker():
+            self._reset_db_sync()
+            self._start_server_sync(None)
+            self.root.after(0, lambda: self.log_client("\n=== TEST 5 : Concurrence simultanée (800 DT vs 600 DT sur A=1250 DT) ==="))
+            results = {}
+            barrier = threading.Barrier(2)
+
+            def send_one(tx_id, amt):
+                barrier.wait()
+                results[tx_id] = self.client.send_transfer(tx_id, "A", "B", amt)
+
+            t1 = threading.Thread(target=send_one, args=("TX-CONC-1", 800.0))
+            t2 = threading.Thread(target=send_one, args=("TX-CONC-2", 600.0))
+            t1.start()
+            t2.start()
+            t1.join()
+            t2.join()
+
+            self.root.after(0, lambda: self.log_client(f"<<< TX-CONC-1 (800 DT) : {results['TX-CONC-1']}"))
+            self.root.after(0, lambda: self.log_client(f"<<< TX-CONC-2 (600 DT) : {results['TX-CONC-2']}"))
+            self.root.after(0, self.refresh_all_views)
+        threading.Thread(target=worker, daemon=True).start()
 
     def action_reset(self):
         self.stop_server()
