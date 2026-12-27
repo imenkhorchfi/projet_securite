@@ -109,21 +109,12 @@ class GhostManualApp:
         top = tk.Frame(self.root, bg=BG, padx=26, pady=8)
         top.pack(fill="x")
 
-        meta_row = tk.Frame(top, bg=BG)
-        meta_row.pack(fill="x")
-        tk.Label(meta_row, text="GHOST TRANSACTION   /   MODE MANUEL INTERACTIF",
-                 fg=AMBER, bg=BG, font=("Consolas", 9, "bold")).pack(side="left")
-        tk.Label(meta_row, text="TCP 127.0.0.1:5000   •   SQLite bank.db",
-                 fg=MUTED, bg=BG, font=("Consolas", 9, "bold")).pack(side="right")
-
         title_row = tk.Frame(top, bg=BG)
         title_row.pack(fill="x", pady=(2, 0))
         left_title = tk.Frame(title_row, bg=BG)
         left_title.pack(side="left")
         tk.Label(left_title, text="GHOST TRANSACTION",
                  fg=ICE_BLUE, bg=BG, font=("Segoe UI", 24, "bold")).pack(anchor="w")
-        tk.Label(left_title, text="Manipulations manuelles réelles : aucune simulation ni résultat prédéfini",
-                 fg=MUTED, bg=BG, font=("Segoe UI", 10)).pack(anchor="w")
 
         self.status_badge = tk.Label(
             title_row, text="● SERVEUR ARRÊTÉ (OFFLINE)", fg=RED, bg=CARD_BG,
