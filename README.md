@@ -1,150 +1,238 @@
-# GHOST TRANSACTION — Secure Banking Transaction System (P3)
+# GHOST TRANSACTION — Secure Banking Transaction System
 
-> **Mini-projet universitaire** : Fiabilité et tolérance aux pannes d'une mini-banque TCP  
-> **Sujet** : **P3 – Transaction fantôme** (empêcher la duplication d'un virement après une panne serveur ou une relance client)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Protocol](https://img.shields.io/badge/Protocol-TCP%20%2F%20JSON-0EA5E9)
+![Database](https://img.shields.io/badge/Persistence-SQLite%20ACID%20(WAL)-7C3AED)
+![Status](https://img.shields.io/badge/Tests-Verified-10B981)
 
----
-
-## 1. Sujet et Objectifs de sécurité
-
-Lorsqu'un client demande un virement `TX-0842` de `250 DT` de `A` (`1250 DT`) vers `B` (`780 DT`), le serveur peut enregistrer le virement dans SQLite puis **tomber en panne avant d'envoyer sa réponse TCP**. Si le client renvoie la même demande, le système doit :
-- **Idempotence** : reconnaître `TX-0842` et renvoyer le résultat déjà enregistré sans refaire le virement.
-- **Protection contre les conflits** : refuser `TX-0842` s'il est réutilisé avec un montant ou un destinataire différent (`IDEMPOTENCY_CONFLICT`).
-- **Atomicité & Persistance** : enregistrer le débit, le crédit et le résultat ensemble dans SQLite (`BEGIN IMMEDIATE` + `commit()`).
-- **Concurrence** : protéger les soldes lorsqu'un plusieurs clients envoient des virements en même temps.
+> **Mini-projet universitaire (P3 – Transaction Fantôme)**  
+> Système bancaire client-serveur tolérant aux pannes garantissant l'**atomicité**, l'**idempotence** et la **cohérence concurrente** des virements TCP.
 
 ---
 
-## 2. Structure du projet
+## Sommaire
+
+1. [Contexte et Problématique](#1-contexte-et-problématique)
+2. [Objectifs de Sécurité et Garanties](#2-objectifs-de-sécurité-et-garanties)
+3. [Architecture du Système](#3-architecture-du-système)
+4. [Structure du Dépôt](#4-structure-du-dépôt)
+5. [Installation et Prérequis](#5-installation-et-prérequis)
+6. [Guide d'Exécution (Mode Manuel & Interface)](#6-guide-dexécution-mode-manuel--interface)
+7. [Scénarios de Validation et Résultats Attendus](#7-scénarios-de-validation-et-résultats-attendus)
+8. [Décisions Techniques Clés](#8-décisions-techniques-clés)
+9. [Preuves d'Audit et Démonstration](#9-preuves-daudit-et-démonstration)
+10. [Déclaration d'Utilisation de l'IA](#10-déclaration-dutilisation-de-lia)
+
+---
+
+## 1. Contexte et Problématique
+
+Lors d'un transfert bancaire sur un réseau TCP (`Compte A : 1250 DT` → `Compte B : 780 DT`, virement `TX-0842` de `250 DT`) :
+
+1. Le client transmet la demande de virement au serveur.
+2. Le serveur valide les soldes, débite `A` (`1000 DT`), crédite `B` (`1030 DT`) et persiste l'opération dans SQLite.
+3. **Une panne survient avant que la réponse TCP n'atteigne le client** (coupure réseau, arrêt brutal du serveur ou timeout).
+4. Sans confirmation, le client réémet exactement la même demande `TX-0842`.
+
+Sans mécanisme de tolérance aux pannes, le serveur exécuterait le débit une seconde fois (**duplication de transaction**). Ce projet résout le problème de la **transaction fantôme** tout en protégeant l'intégrité des soldes en environnement concurrent.
+
+---
+
+## 2. Objectifs de Sécurité et Garanties
+
+| Propriété | Garantie implémentée |
+| :--- | :--- |
+| **Idempotence stricte** | Un identifiant `tx_id` rejoué avec les mêmes paramètres retourne la réponse sauvegardée (`idempotent_replay: true`) sans aucun nouveau débit. |
+| **Détection de conflit** | Toute réutilisation d'un `tx_id` existant avec un montant ou un destinataire différent est bloquée (`REJECTED` / `IDEMPOTENCY_CONFLICT`). |
+| **Atomicité & Durabilité** | Les soldes et le journal des transactions sont persistés sur disque via SQLite (`WAL` + `synchronous=FULL`). |
+| **Reprise après panne partielle** | Au redémarrage, `recover_partial_transactions()` achève automatiquement toute transaction interrompue après le débit source et avant le crédit destination (`PARTIAL_PENDING`). |
+| **Concurrence maîtrisée** | La sérialisation par `threading.Lock()` et `BEGIN IMMEDIATE` empêche deux requêtes parallèles d'exploiter simultanément le même solde. |
+| **Audit indépendant** | Un contrôleur externe vérifie l'unicité des débits, l'exactitude des soldes et la conservation de la masse monétaire (`2030.00 DT`). |
+
+---
+
+## 3. Architecture du Système
 
 ```text
-ghost-transaction/
++-----------------------+       TCP / JSON (\n)       +-----------------------------------+
+|  Client TCP           | <-------------------------> |  Serveur TCP Multi-threadé        |
+|  client/client.py     |                             |  server/server.py                 |
+|  - Mode interactif    |                             |  - Pool de threads clients        |
+|  - Historique local   |                             |  - Simulation pannes (--crash-*)  |
++-----------------------+                             +-----------------+-----------------+
+            |                                                           |
+            | logs/client_history.jsonl                                 v
+            |                                         +-----------------------------------+
+            |                                         |  Moteur Transactionnel            |
+            |                                         |  server/transaction.py            |
+            |                                         |  - Verrou threading.Lock()        |
+            |                                         |  - Contrôle idempotence           |
+            |                                         |  - Reprise au redémarrage         |
+            |                                         +-----------------+-----------------+
+            |                                                           |
+            |                                                           v
+            |                                         +-----------------------------------+
+            |                                         |  Persistance SQLite ACID          |
+            |                                         |  server/database.py -> bank.db    |
+            |                                         |  - Table accounts (CHECK >= 0)    |
+            |                                         |  - Table transactions (PK tx_id)  |
+            |                                         +-----------------+-----------------+
+            |                                                           |
+            +---------------------------+   +---------------------------+
+                                        |   |
+                                        v   v
+                        +-----------------------------------+
+                        |  Contrôleur Indépendant           |
+                        |  controller/fault_controller.py   |
+                        |  - Unicité des débits             |
+                        |  - Recalcul des soldes            |
+                        |  - Conservation du total          |
+                        +-----------------------------------+
+```
+
+---
+
+## 4. Structure du Dépôt
+
+```text
+projet_securite/
 ├── server/
-│   ├── __init__.py
-│   ├── database.py                 # Connexion SQLite (WAL + FULL sync), tables et soldes
-│   ├── transaction.py              # Logique atomique, idempotence, verrou et logging
-│   └── server.py                   # Serveur TCP multi-threadé + --crash-after-commit
+│   ├── __init__.py                     # Package Python 'server'
+│   ├── database.py                     # Connexion SQLite (WAL + FULL), schéma et soldes
+│   ├── transaction.py                  # Logique métier atomique, idempotence, reprise & logs
+│   └── server.py                       # Serveur TCP multi-threadé + options de panne
 ├── client/
-│   └── client.py                   # Client TCP interactif (saisie manuelle) et mode commande
+│   └── client.py                       # Client TCP (mode manuel interactif & CLI)
 ├── controller/
-│   └── fault_controller.py         # Contrôleur indépendant d'audit (unicité, soldes, total)
+│   └── fault_controller.py             # Contrôleur indépendant d'audit
+├── tests/
+│   ├── test_duplicate.py               # Tests 1, 2 & 3 : virement, répétition, conflit
+│   ├── test_failure.py                 # Test 4 : panne après commit + reprise
+│   ├── test_partial_failure.py         # Panne partielle (A débité sans crédit B) + réparation
+│   ├── test_concurrency.py             # Test 5 : concurrence simultanée (800 vs 600 DT)
+│   └── run_all_audits.py               # Exécution complète & génération de audit_report.md
 ├── database/
-│   └── bank.db                     # Base SQLite persistante (A=1250 DT, B=780 DT)
+│   └── bank.db                         # Base SQLite persistante (A=1250 DT, B=780 DT)
 ├── logs/
-│   ├── transactions.log            # Journal horodaté du serveur
-│   └── client_history.jsonl        # Historique des requêtes du client
+│   ├── transactions.log                # Journal serveur horodaté
+│   └── client_history.jsonl            # Historique des requêtes clientes
 ├── reports/
-│   ├── GUIDE_TESTS_MANUELS_VIDEO.md# Fiches et phrases orales pour les 5 tests manuels
-│   └── audit_report.md             # Rapports d'audit
-├── requirements.txt
+│   ├── audit_report.md                 # Fiches d'audit générées après exécution réelle
+│   ├── GUIDE_TESTS_MANUELS_VIDEO.md    # Fiches de démonstration manuelle
+│   └── demo_ghost_transaction_6min.mp4 # Vidéo de démonstration (6 minutes)
+├── ghost_simulator.py                  # Interface visuelle de contrôle manuel (Tkinter)
+├── requirements.txt                    # Modules utilisés (bibliothèque standard Python 3)
+├── .gitignore
 └── README.md
 ```
 
 ---
 
-## 3. Installation et Initialisation (Windows / VS Code)
+## 5. Installation et Prérequis
 
-1. Ouvrir le dossier `ghost-transaction` dans **VS Code**.
-2. Vérifier Python 3 dans le terminal PowerShell :
-   ```powershell
-   python --version
-   ```
-   *(Aucune bibliothèque externe n'est requise : le projet utilise uniquement la bibliothèque standard Python.)*
-3. Pour repartir d'une base neuve (`A = 1250.0 DT`, `B = 780.0 DT`) avant de commencer les tests manuels :
-   ```powershell
-   Remove-Item database\bank.db*, logs\client_history.jsonl, logs\transactions.log -ErrorAction SilentlyContinue
-   python server/database.py
-   ```
+- **Système** : Windows 10/11 (compatible Linux/macOS)
+- **Python** : Version **3.10+** (bibliothèque standard uniquement : `socket`, `sqlite3`, `json`, `logging`, `threading`, `tkinter`)
 
----
+### Clonage et initialisation (PowerShell / VS Code)
 
-## 4. Comment réaliser tous les tests MANUELLEMENT (VS Code)
-
-Vous aurez besoin de **2 terminaux PowerShell** dans VS Code (ou **3 terminaux** pour le Test 5 de concurrence).
-
-### Préparation (Terminaux 1 et 2)
-- **Terminal 1 (Serveur)** — démarrez le serveur :
-  ```powershell
-  python server/server.py
-  ```
-- **Terminal 2 (Client interactif)** — démarrez le client qui vous demandera l'ID, la source, la destination et le montant :
-  ```powershell
-  python client/client.py
-  ```
-
----
-
-### TEST 1 : Virement normal
-1. Dans le **Terminal 2** (client interactif), choisissez **`1`** (*Effectuer un virement*).
-2. Saisissez manuellement :
-   - Identifiant : `TX-0842`
-   - Source : `A`
-   - Destinataire : `B`
-   - Montant : `250`
-3. **Résultat observé** : Le serveur affiche `Exécution et enregistrement SQLite validés (COMMIT)` ; le client affiche `status: "SUCCESS"`, `idempotent_replay: false`, `A: 1000.0`, `B: 1030.0`.
-4. Choisissez **`2`** dans le client pour vérifier les soldes dans SQLite (`A = 1000.0`, `B = 1030.0`).
-
----
-
-### TEST 2 : Doublon (Demande répétée)
-1. Sans redémarrer, choisissez à nouveau **`1`** dans le **Terminal 2**.
-2. Saisissez **exactement les mêmes valeurs** : `TX-0842`, `A`, `B`, `250`.
-3. **Résultat observé** : Le serveur affiche `Doublon détecté pour TX-0842 — retour du résultat sauvegardé sans second débit` ; le client reçoit `idempotent_replay: true` et les soldes restent `A: 1000.0`, `B: 1030.0`.
-
----
-
-### TEST 3 : Réutilisation incorrecte d'un identifiant
-1. Choisissez **`1`** dans le **Terminal 2**.
-2. Saisissez le **même identifiant `TX-0842`**, mais avec un **montant différent** (`400`) : `TX-0842`, `A`, `B`, `400`.
-3. **Résultat observé** : Le serveur affiche `Conflit d'idempotence sur TX-0842` ; le client reçoit `status: "REJECTED"`, `code: "IDEMPOTENCY_CONFLICT"`. Les soldes restent inchangés.
-
----
-
-### TEST 4 : Panne du serveur après sauvegarde, avant réponse
-1. Arrêtez le serveur dans le **Terminal 1** avec **`Ctrl + C`**.
-2. Réinitialisez la base pour un test propre :
-   ```powershell
-   Remove-Item database\bank.db*, logs\client_history.jsonl -ErrorAction SilentlyContinue
-   ```
-3. Démarrez le serveur dans le **Terminal 1** en activant le point d'arrêt simulé juste après le `COMMIT` SQLite et avant la réponse TCP :
-   ```powershell
-   python server/server.py --crash-after-commit TX-0842
-   ```
-4. Dans le **Terminal 2** (client), envoyez le virement `TX-0842`, `A`, `B`, `250`.
-   - **Observez** : Le serveur affiche `COMMIT` puis `PANNE SIMULÉE` et s'arrête. Le client affiche `ERREUR / AUCUNE RÉPONSE DU SERVEUR`.
-5. Redémarrez normalement le serveur dans le **Terminal 1** :
-   ```powershell
-   python server/server.py
-   ```
-   - **Observez** : Il affiche `soldes={'A': 1000.0, 'B': 1030.0}` (récupéré depuis SQLite).
-6. Dans le **Terminal 2**, renvoyez exactement `TX-0842`, `A`, `B`, `250`.
-   - **Observez** : Le client reçoit `status: "SUCCESS"`, `idempotent_replay: true`, `A: 1000.0`, `B: 1030.0` (aucun second débit).
-
----
-
-### TEST 5 : Concurrence (2 clients simultanés)
-1. Réinitialisez la base et laissez le serveur tourner dans le **Terminal 1** (`python server/server.py`).
-2. Ouvrez **Terminal 2** et **Terminal 3**. Préparez ces deux commandes et lancez-les en même temps (en appuyant sur Entrée dans les deux terminaux) :
-   - **Terminal 2** :
-     ```powershell
-     python client/client.py transfer TX-CONC-1 A B 800
-     ```
-   - **Terminal 3** :
-     ```powershell
-     python client/client.py transfer TX-CONC-2 A B 600
-     ```
-3. **Résultat observé** : Un seul des deux virements est accepté (`SUCCESS`), l'autre est refusé (`INSUFFICIENT_FUNDS`). Le solde de `A` reste positif (`>= 0`) et le total `A + B` reste égal à `2030.0 DT`.
-
----
-
-### Vérification finale par le Contrôleur Indépendant
-Dans le **Terminal 2**, exécutez :
 ```powershell
-python controller/fault_controller.py
+git clone https://github.com/imenkhorchfi/projet_securite.git
+cd projet_securite
+
+# Vérifier la version de Python
+python --version
+
+# Initialiser une base SQLite propre (A = 1250.0 DT, B = 780.0 DT)
+python server/database.py
 ```
-Il doit afficher **`VERDICT : [VALIDE] Unicité des débits, soldes et conservation du total OK.`**
 
 ---
 
-## 5. Déclaration d'utilisation de l'IA
-Conformément aux consignes universitaires, nous déclarons avoir utilisé une intelligence artificielle (Antigravity / Gemini) comme tuteur pédagogique pour structurer l'architecture, rédiger et commenter le code Python et préparer la documentation. Tous les tests manuels et vérifications sont exécutés réellement dans le terminal.
+## 6. Guide d'Exécution (Mode Manuel & Interface)
+
+### Option A — Interface visuelle de contrôle manuel
+```powershell
+python ghost_simulator.py
+```
+Permet de démarrer/arrêter manuellement le serveur, de saisir vos propres virements (`ID`, `Source`, `Destination`, `Montant`), d'observer le déplacement des paquets sur les flèches, de consulter SQLite et de lancer l'audit du contrôleur.
+
+### Option B — Exécution manuelle en terminaux (VS Code)
+
+1. **Terminal 1 — Démarrer le serveur TCP** :
+   ```powershell
+   # Mode normal
+   python server/server.py
+
+   # Optionnel : simuler une panne après commit sur TX-0842
+   python server/server.py --crash-after-commit TX-0842
+
+   # Optionnel : simuler une panne partielle (A débité, B non crédité)
+   python server/server.py --crash-partial TX-0842
+   ```
+
+2. **Terminal 2 — Lancer le client interactif** :
+   ```powershell
+   python client/client.py
+   ```
+   Ou envoyer directement une commande :
+   ```powershell
+   python client/client.py transfer TX-0842 A B 250
+   python client/client.py accounts
+   python client/client.py balance A
+   ```
+
+3. **Lancer le contrôleur indépendant** :
+   ```powershell
+   python controller/fault_controller.py
+   ```
+
+---
+
+## 7. Scénarios de Validation et Résultats Attendus
+
+Exécution de l'ensemble de la suite de tests automatisés :
+
+```powershell
+python tests/test_duplicate.py
+python tests/test_failure.py
+python tests/test_partial_failure.py
+python tests/test_concurrency.py
+python tests/run_all_audits.py
+```
+
+| Test | Scénario | Résultat attendu |
+| :--- | :--- | :--- |
+| **Test 1 — Virement normal** | `TX-0842` : `A (1250 DT)` → `B (780 DT)`, `250 DT` | `SUCCESS`, `A = 1000.0 DT`, `B = 1030.0 DT` |
+| **Test 2 — Demande répétée** | Renvoi identique de `TX-0842` (`250 DT`) | `SUCCESS`, `idempotent_replay = true`, aucun 2ᵉ débit |
+| **Test 3 — Conflit d'identifiant** | Réutilisation de `TX-0842` avec `400 DT` ou destinataire `C` | `REJECTED` (`IDEMPOTENCY_CONFLICT`), soldes intacts |
+| **Test 4 — Panne & Reprise** | Arrêt brutal après commit avant réponse TCP, redémarrage, relance | 1er envoi sans réponse, relance `idempotent_replay = true` |
+| **Test 4b — Panne partielle** | Arrêt après débit de `A` (`1000 DT`) et avant crédit de `B` (`780 DT`) | Réparation automatique au redémarrage (`B = 1030.0 DT`, total `2030.0 DT`) |
+| **Test 5 — Concurrence** | Deux threads simultanés (`800 DT` et `600 DT`) sur `A = 1250 DT` | Un seul `SUCCESS`, le second `REJECTED (INSUFFICIENT_FUNDS)` |
+
+---
+
+## 8. Décisions Techniques Clés
+
+1. **Persistance SQLite (`WAL` + `synchronous=FULL`)**  
+   Contrairement au stockage en mémoire vive (perdu lors d'un arrêt brutal), SQLite garantit l'écriture physique sur disque et permet au serveur de retrouver l'état exact des comptes et des transactions après redémarrage.
+2. **Atomicité via transaction SQL (`BEGIN IMMEDIATE` + `commit()`)**  
+   Le débit du compte source, le crédit du compte destinataire et l'insertion du résultat dans `transactions` forment une unité indivisible.
+3. **Clé primaire `tx_id` + empreinte des paramètres**  
+   Stocker `tx_id` comme clé primaire avec `(source, destination, amount)` et `result_json` assure à la fois le rejeu idempotent des relances légitimes et le blocage immédiat des réutilisations frauduleuses.
+4. **Synchronisation concurrente à deux niveaux**  
+   L'association d'un verrou applicatif (`threading.Lock()`) et du verrou exclusif SQLite (`BEGIN IMMEDIATE`) élimine les conditions de course (*race conditions*) lors d'appels simultanés.
+
+---
+
+## 9. Preuves d'Audit et Démonstration
+
+- **Fiches d'audit générées** : [`reports/audit_report.md`](reports/audit_report.md)
+- **Guide des tests manuels** : [`reports/GUIDE_TESTS_MANUELS_VIDEO.md`](reports/GUIDE_TESTS_MANUELS_VIDEO.md)
+- **Vidéo de démonstration (6 min)** : [`reports/demo_ghost_transaction_6min.mp4`](reports/demo_ghost_transaction_6min.mp4)
+- **Journaux d'exécution** : `logs/transactions.log` et `logs/client_history.jsonl`
+
+---
+
+## 10. Déclaration d'Utilisation de l'IA
+
+Conformément aux consignes universitaires, l'architecture modulaire, la rédaction guidée et commentée du code Python, les scripts de tests et la documentation ont été réalisés avec l'assistance d'une intelligence artificielle (Antigravity / Gemini) utilisée comme tuteur pédagogique. L'ensemble des tests, journaux et captures présentés dans ce dépôt provient d'exécutions réelles vérifiées sur la machine.
