@@ -94,7 +94,6 @@ class GhostManualApp:
 
         self.server_proc = None
         self.client = BankClient(timeout=10.0)
-        self.trap_crash_var = tk.BooleanVar(value=False)
 
         self.bal_a = 1250.0
         self.bal_b = 780.0
@@ -148,28 +147,6 @@ class GhostManualApp:
         self._btn(srv_row, "Démarrer Serveur", "#059669", self.start_server).pack(side="left", padx=3)
         self._btn(srv_row, "Arrêter Serveur (Ctrl+C)", "#DC2626", self.stop_server_manual).pack(side="left", padx=3)
 
-        tk.Checkbutton(
-            srv_row, text="Panne après commit :", variable=self.trap_crash_var,
-            fg=AMBER, bg=CARD_BG, selectcolor=BG, activebackground=CARD_BG,
-            font=("Segoe UI", 9, "bold")
-        ).pack(side="left", padx=(10, 2))
-        self.trap_partial_var = tk.BooleanVar(value=False)
-        tk.Checkbutton(
-            srv_row, text="Panne partielle (A débité, B non crédité) sur ID :", variable=self.trap_partial_var,
-            fg=RED, bg=CARD_BG, selectcolor=BG, activebackground=CARD_BG,
-            font=("Segoe UI", 9, "bold")
-        ).pack(side="left", padx=(6, 4))
-        self.crash_id_var = tk.StringVar(value="TX-0842")
-        tk.Entry(srv_row, textvariable=self.crash_id_var, width=9, bg=BG, fg="white",
-                 insertbackground="white", font=("Consolas", 9)).pack(side="left", padx=(0, 8))
-
-        self.slow_mode_var = tk.BooleanVar(value=True)
-        tk.Checkbutton(
-            srv_row, text="Délai 4s (pour couper en cours)", variable=self.slow_mode_var,
-            fg=CYAN, bg=CARD_BG, selectcolor=BG, activebackground=CARD_BG,
-            font=("Segoe UI", 9, "bold")
-        ).pack(side="left", padx=(6, 4))
-
         self._btn(srv_row, "Audit Contrôleur", "#475569", self.action_audit).pack(side="right", padx=3)
         self._btn(srv_row, "Réinitialiser Base (A=1250, B=780)", "#991B1B", self.action_reset).pack(side="right", padx=3)
 
@@ -200,11 +177,6 @@ class GhostManualApp:
 
         self._btn(cli_row, "Envoyer Virement (TCP)", "#0284C7", self.action_send_manual).pack(side="left", padx=3)
         self._btn(cli_row, "Consulter Soldes (SQLite)", "#0D9488", self.action_query_accounts).pack(side="left", padx=3)
-
-        # Ligne 3 : Un seul bouton pour exécuter les 5 tests obligatoires l'un après l'autre
-        tests_row = tk.Frame(ctrl, bg=CARD_BG)
-        tests_row.pack(fill="x", pady=(8, 0))
-        self._btn(tests_row, "▶ Exécuter tous les tests (1 à 5)", "#0284C7", self.run_all_tests).pack(side="left", padx=3)
 
         # Zone basse : Réponses Client à gauche | Vrai journal serveur (logs/transactions.log) à droite
         logs_pane = tk.Frame(self.root, bg=BG, padx=26)
@@ -346,31 +318,14 @@ class GhostManualApp:
 
     def start_server(self):
         self.stop_server()
-        cmd = [sys.executable, str(BASE_DIR / "server" / "server.py")]
-        crash_id = self.crash_id_var.get().strip()
-        if self.trap_partial_var.get() and crash_id:
-            cmd += ["--crash-partial", crash_id]
-        elif self.trap_crash_var.get() and crash_id:
-            cmd += ["--crash-after-commit", crash_id]
-        if self.slow_mode_var.get():
-            cmd += ["--slow-sec", "4"]
-
+        cmd = [sys.executable, str(BASE_DIR / "server" / "server.py"), "--slow-sec", "3"]
         self.server_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(30):
             try:
                 with socket.create_connection(("127.0.0.1", 5000), timeout=0.3):
-                    if self.trap_partial_var.get() and crash_id:
-                        self.srv_state = f"PARTIAL TRAP ({crash_id})"
-                        self.srv_color = RED
-                        self.status_badge.configure(text=f"● EN LIGNE (Panne partielle sur {crash_id})", fg=RED)
-                    elif self.trap_crash_var.get() and crash_id:
-                        self.srv_state = f"PIÉGÉ ({crash_id})"
-                        self.srv_color = AMBER
-                        self.status_badge.configure(text=f"● EN LIGNE (Piégé sur {crash_id})", fg=AMBER)
-                    else:
-                        self.srv_state = "ONLINE"
-                        self.srv_color = GREEN
-                        self.status_badge.configure(text="● SERVEUR EN LIGNE (127.0.0.1:5000)", fg=GREEN)
+                    self.srv_state = "ONLINE"
+                    self.srv_color = GREEN
+                    self.status_badge.configure(text="● SERVEUR EN LIGNE (127.0.0.1:5000)", fg=GREEN)
                     self.refresh_all_views()
                     return
             except OSError:
@@ -408,9 +363,7 @@ class GhostManualApp:
             return
 
         self.log_client(f">>> Envoi : id={tx_id}, {src} -> {dst}, montant={amt:g} DT")
-        # Rafraîchit la vue pendant le délai de 4s pour montrer A débité avant B
-        if self.slow_mode_var.get():
-            self.root.after(700, self.refresh_all_views)
+        self.root.after(700, self.refresh_all_views)
 
         def worker():
             try:
@@ -450,112 +403,6 @@ class GhostManualApp:
         self.log_client(f"[Audit] VERDICT={verdict} | Soldes={rep['db_balances']}")
         messagebox.showinfo("Rapport du Contrôleur Indépendant", msg)
 
-    def _reset_db_sync(self):
-        self.stop_server()
-        for pattern in ("bank.db", "bank.db-wal", "bank.db-shm"):
-            p = BASE_DIR / "database" / pattern
-            if p.exists():
-                p.unlink()
-        for log_name in ("client_history.jsonl", "transactions.log"):
-            p = BASE_DIR / "logs" / log_name
-            if p.exists():
-                try:
-                    p.unlink()
-                except PermissionError:
-                    p.write_text("", encoding="utf-8")
-        self.root.after(0, lambda: self.trap_crash_var.set(False))
-        self.root.after(0, lambda: self.trap_partial_var.set(False))
-        self.root.after(0, lambda: self.client_log.delete("1.0", "end"))
-
-    def _start_server_sync(self, crash_tx=None):
-        self.stop_server()
-        cmd = [sys.executable, str(BASE_DIR / "server" / "server.py")]
-        if crash_tx:
-            cmd += ["--crash-after-commit", crash_tx]
-        self.server_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(30):
-            try:
-                with socket.create_connection(("127.0.0.1", 5000), timeout=0.3):
-                    self.root.after(0, self.refresh_all_views)
-                    return True
-            except OSError:
-                time.sleep(0.1)
-        return False
-
-    def run_all_tests(self):
-        """Exécute séquentiellement les 5 tests obligatoires puis l'audit final."""
-        def worker():
-            # TEST 1
-            self._reset_db_sync()
-            self._start_server_sync(None)
-            self.root.after(0, lambda: self.log_client("=== TEST 1 : Virement normal TX-0842 (A -> B, 250 DT) ==="))
-            r1 = self.client.send_transfer("TX-0842", "A", "B", 250.0)
-            self.root.after(0, lambda: self.log_client(f"<<< {r1}"))
-            self.root.after(0, self.refresh_all_views)
-            time.sleep(1.0)
-
-            # TEST 2
-            self.root.after(0, lambda: self.log_client("\n=== TEST 2 : Doublon TX-0842 (relance identique 250 DT) ==="))
-            r2 = self.client.send_transfer("TX-0842", "A", "B", 250.0)
-            self.root.after(0, lambda: self.log_client(f"<<< Replay : {r2}"))
-            self.root.after(0, self.refresh_all_views)
-            time.sleep(1.0)
-
-            # TEST 3
-            self.root.after(0, lambda: self.log_client("\n=== TEST 3 : Conflit TX-0842 (réutilisation avec 400 DT) ==="))
-            r3 = self.client.send_transfer("TX-0842", "A", "B", 400.0)
-            self.root.after(0, lambda: self.log_client(f"<<< Conflit : {r3}"))
-            self.root.after(0, self.refresh_all_views)
-            time.sleep(1.0)
-
-            # TEST 4
-            self._reset_db_sync()
-            self._start_server_sync("TX-0842")
-            self.root.after(0, lambda: self.log_client("\n=== TEST 4 : Panne serveur après commit TX-0842 + Reprise ==="))
-            try:
-                self.client.send_transfer("TX-0842", "A", "B", 250.0)
-            except Exception as exc:
-                self.root.after(0, lambda: self.log_client(f"<<< Panne simulée : {exc}"))
-            if self.server_proc:
-                self.server_proc.wait(timeout=5)
-            self.root.after(0, self.refresh_all_views)
-            time.sleep(1.0)
-            self._start_server_sync(None)
-            r4 = self.client.send_transfer("TX-0842", "A", "B", 250.0)
-            self.root.after(0, lambda: self.log_client(f"<<< Relance après reprise : {r4}"))
-            self.root.after(0, self.refresh_all_views)
-            time.sleep(1.0)
-
-            # TEST 5
-            self._reset_db_sync()
-            self._start_server_sync(None)
-            self.root.after(0, lambda: self.log_client("\n=== TEST 5 : Concurrence simultanée (800 DT vs 600 DT sur A=1250 DT) ==="))
-            results = {}
-            barrier = threading.Barrier(2)
-
-            def send_one(tx_id, amt):
-                barrier.wait()
-                results[tx_id] = self.client.send_transfer(tx_id, "A", "B", amt)
-
-            t1 = threading.Thread(target=send_one, args=("TX-CONC-1", 800.0))
-            t2 = threading.Thread(target=send_one, args=("TX-CONC-2", 600.0))
-            t1.start()
-            t2.start()
-            t1.join()
-            t2.join()
-
-            self.root.after(0, lambda: self.log_client(f"<<< TX-CONC-1 (800 DT) : {results['TX-CONC-1']}"))
-            self.root.after(0, lambda: self.log_client(f"<<< TX-CONC-2 (600 DT) : {results['TX-CONC-2']}"))
-            self.root.after(0, self.refresh_all_views)
-            time.sleep(0.5)
-
-            # Audit final
-            rep = audit_system()
-            verdict = "VALIDE" if rep["valid"] else "ÉCHEC"
-            self.root.after(0, lambda: self.log_client(f"\n=== AUDIT FINAL : [{verdict}] Total={rep['final_total']} DT ==="))
-
-        threading.Thread(target=worker, daemon=True).start()
-
     def action_reset(self):
         self.stop_server()
         for pattern in ("bank.db", "bank.db-wal", "bank.db-shm"):
@@ -569,8 +416,6 @@ class GhostManualApp:
                     p.unlink()
                 except PermissionError:
                     p.write_text("", encoding="utf-8")
-        self.trap_crash_var.set(False)
-        self.trap_partial_var.set(False)
         self.client_log.delete("1.0", "end")
         self.refresh_all_views()
 
