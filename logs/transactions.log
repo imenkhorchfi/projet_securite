@@ -1,9 +1,60 @@
-[00:05:32] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
-[00:05:39] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
-[00:05:43] [INFO] Demande TX-CONC-2 reçue (A -> B, 600.00 DT)
-[00:05:43] [INFO] Vérification de l'identifiant TX-CONC-2 dans SQLite...
-[00:05:43] [INFO] ÉTAPE 1/2 (TX-CONC-2) : A débité (650.00 DT), B pas encore crédité (780.00 DT)...
-[00:05:46] [INFO] ÉTAPE 2/2 (TX-CONC-2) : B crédité. Soldes={'A': 650.0, 'B': 1380.0}
-[00:05:46] [INFO] Demande TX-CONC-1 reçue (A -> B, 800.00 DT)
-[00:05:46] [INFO] Vérification de l'identifiant TX-CONC-1 dans SQLite...
-[00:05:46] [WARNING] Virement TX-CONC-1 refusé (INSUFFICIENT_FUNDS) : Solde insuffisant sur A (disponible=650.0, demandé=800.0).
+[20:30:12] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
+[20:30:15] [INFO] Demande TX-PANNE-01 reçue (A -> B, 250.00 DT)
+[20:30:15] [INFO] Vérification de l'identifiant TX-PANNE-01 dans SQLite...
+[20:30:15] [INFO] ÉTAPE 1/2 (TX-PANNE-01) : A débité (1000.00 DT), B pas encore crédité (780.00 DT)...
+[20:30:18] [INFO] ÉTAPE 2/2 (TX-PANNE-01) : B crédité. Soldes={'A': 1000.0, 'B': 1030.0}
+[20:30:22] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1000.0, 'B': 1030.0})
+[20:30:24] [INFO] Demande TX-PANNE-01 reçue (A -> B, 250.00 DT)
+[20:30:24] [INFO] Vérification de l'identifiant TX-PANNE-01 dans SQLite...
+[20:30:24] [INFO] Doublon détecté pour TX-PANNE-01 (paramètres identiques) — retour du résultat sauvegardé sans second débit.
+[20:30:28] [INFO] Demande TX-CONC-2 reçue (A -> B, 600.00 DT)
+[20:30:28] [INFO] Vérification de l'identifiant TX-CONC-2 dans SQLite...
+[20:30:28] [INFO] ÉTAPE 1/2 (TX-CONC-2) : A débité (400.00 DT), B pas encore crédité (1030.00 DT)...
+[20:30:31] [INFO] ÉTAPE 2/2 (TX-CONC-2) : B crédité. Soldes={'A': 400.0, 'B': 1630.0}
+[20:30:31] [INFO] Demande TX-CONC-1 reçue (A -> B, 800.00 DT)
+[20:30:31] [INFO] Vérification de l'identifiant TX-CONC-1 dans SQLite...
+[20:30:31] [WARNING] Virement TX-CONC-1 refusé (INSUFFICIENT_FUNDS) : Solde insuffisant sur A (disponible=400.0, demandé=800.0).
+[22:04:16] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
+[22:04:16] [WARNING] Mode simulation de panne après commit activé sur tx_id=TX-0842
+[22:04:17] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
+[22:04:17] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
+[22:04:17] [INFO] Exécution et enregistrement SQLite validés (COMMIT) pour TX-0842 (250.00 DT). Soldes={'A': 1000.0, 'B': 1030.0}
+[22:04:17] [CRITICAL] PANNE SIMULÉE sur TX-0842 (avant envoi de la réponse TCP) !
+[22:04:17] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1000.0, 'B': 1030.0})
+[22:04:17] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
+[22:04:17] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
+[22:04:17] [INFO] Doublon détecté pour TX-0842 (paramètres identiques) — retour du résultat sauvegardé sans second débit.
+[22:04:21] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
+[22:04:21] [WARNING] Mode simulation de panne partielle (débit sans crédit) activé sur tx_id=TX-0842
+[22:04:21] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
+[22:04:21] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
+[22:04:21] [INFO] ÉTAPE 1/2 (TX-0842) : A débité (1000.00 DT), B pas encore crédité (780.00 DT)...
+[22:04:21] [CRITICAL] PANNE PARTIELLE sur TX-0842 : A débité (1000.00 DT), B NON crédité (780.00 DT) — réparation requise au redémarrage !
+[22:04:21] [CRITICAL] PANNE SIMULÉE sur TX-0842 (avant envoi de la réponse TCP) !
+[22:04:21] [INFO] RÉPARATION AU REDÉMARRAGE pour TX-0842 : B crédité (+250.00 DT). Soldes réparés={'A': 1000.0, 'B': 1030.0}
+[22:04:21] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1000.0, 'B': 1030.0})
+[22:04:22] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
+[22:04:22] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
+[22:04:22] [INFO] Doublon détecté pour TX-0842 (paramètres identiques) — retour du résultat sauvegardé sans second débit.
+[22:04:32] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
+[22:04:32] [WARNING] Mode simulation de panne partielle (débit sans crédit) activé sur tx_id=TX-0842
+[22:04:32] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
+[22:04:32] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
+[22:04:32] [INFO] ÉTAPE 1/2 (TX-0842) : A débité (1000.00 DT), B pas encore crédité (780.00 DT)...
+[22:04:32] [CRITICAL] PANNE PARTIELLE sur TX-0842 : A débité (1000.00 DT), B NON crédité (780.00 DT) — réparation requise au redémarrage !
+[22:04:32] [CRITICAL] PANNE SIMULÉE sur TX-0842 (avant envoi de la réponse TCP) !
+[22:04:32] [INFO] RÉPARATION AU REDÉMARRAGE pour TX-0842 : B crédité (+250.00 DT). Soldes réparés={'A': 1000.0, 'B': 1030.0}
+[22:04:32] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1000.0, 'B': 1030.0})
+[22:04:33] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
+[22:04:33] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
+[22:04:33] [INFO] Doublon détecté pour TX-0842 (paramètres identiques) — retour du résultat sauvegardé sans second débit.
+[22:04:35] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1250.0, 'B': 780.0})
+[22:04:35] [WARNING] Mode simulation de panne après commit activé sur tx_id=TX-0842
+[22:04:35] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
+[22:04:35] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
+[22:04:35] [INFO] Exécution et enregistrement SQLite validés (COMMIT) pour TX-0842 (250.00 DT). Soldes={'A': 1000.0, 'B': 1030.0}
+[22:04:35] [CRITICAL] PANNE SIMULÉE sur TX-0842 (avant envoi de la réponse TCP) !
+[22:04:35] [INFO] Serveur démarré sur 127.0.0.1:5000 (soldes={'A': 1000.0, 'B': 1030.0})
+[22:04:36] [INFO] Demande TX-0842 reçue (A -> B, 250.00 DT)
+[22:04:36] [INFO] Vérification de l'identifiant TX-0842 dans SQLite...
+[22:04:36] [INFO] Doublon détecté pour TX-0842 (paramètres identiques) — retour du résultat sauvegardé sans second débit.

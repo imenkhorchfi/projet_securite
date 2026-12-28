@@ -1,3 +1,2 @@
-{"timestamp": 1798412739.3605464, "tx_id": "TX-PANNE-01", "source": "A", "destination": "B", "amount": 250.0, "outcome_status": "NO_RESPONSE", "detail": "[WinError 10061] Aucune connexion n’a pu être établie car l’ordinateur cible l’a expressément refusée"}
-{"timestamp": 1798412746.09059, "tx_id": "TX-CONC-2", "source": "A", "destination": "B", "amount": 600.0, "outcome_status": "SUCCESS", "detail": "OK"}
-{"timestamp": 1798412746.110593, "tx_id": "TX-CONC-1", "source": "A", "destination": "B", "amount": 800.0, "outcome_status": "REJECTED", "detail": "INSUFFICIENT_FUNDS"}
+{"timestamp": 1798491875.8817425, "tx_id": "TX-0842", "source": "A", "destination": "B", "amount": 250, "outcome_status": "NO_RESPONSE", "detail": "[WinError 10054] Une connexion existante a dû être fermée par l’hôte distant"}
+{"timestamp": 1798491876.5400703, "tx_id": "TX-0842", "source": "A", "destination": "B", "amount": 250, "outcome_status": "SUCCESS", "detail": "OK"}
